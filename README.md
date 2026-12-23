@@ -145,6 +145,69 @@ python -m src.randomization_checks
 
 This prints the table and overall status, and saves a plot of group sizes, the pre-experiment metric distribution and assignment timing by group to `reports/randomization_check.png`. The plot is generated locally and excluded from Git.
 
+## Experiment Analysis
+
+The module is `src/analysis.py`. It compares control and treatment on the primary metric and on guardrail metrics, and returns clean results for later modules.
+
+```python
+from src.analysis import analyze_experiment
+
+results = analyze_experiment(df)   # df has experiment_group plus the metric columns
+results["table"]                   # one row per metric
+```
+
+You can also run `python -m src.analysis` to print the results for the simulated experiment.
+
+**Method**
+
+Every metric uses **Welch's two-sample t-test**, which does not assume the two groups have equal variances. The method is recorded in the `method` field of each result. The confidence interval is for the absolute difference (treatment minus control), using the Welch-Satterthwaite degrees of freedom, at a confidence level of `1 - alpha` (95% by default). The relative difference and its interval are the absolute values divided by the control mean, so the relative interval is approximate.
+
+**Metrics**
+
+Each metric is described by a `MetricSpec`: its column, its role, its direction and its practical threshold.
+
+| Metric | Role | Direction | Practical threshold |
+|---|---|---|---|
+| `post_experiment_metric` | Primary: the experiment outcome | Higher is better | 0.5% relative change |
+| `guardrail_metric` (latency in ms) | Guardrail: should not get worse | Lower is better | 1% relative change |
+
+The default primary threshold of 0.5% sits below the 0.8% effect the data was built with. Thresholds, metrics and `alpha` are all configurable.
+
+**Statistical versus practical significance**
+
+- **Statistical significance** asks whether the difference is larger than chance would usually produce: p-value < `alpha`. With enough users, even a tiny difference becomes statistically significant.
+- **Practical significance** asks whether the difference is big enough to matter: the absolute relative difference is at least the metric's practical threshold. A difference can matter in practice and still be statistically uncertain, especially with a small sample.
+
+Each metric gets one of four categories, in `significance_category`:
+
+| Category | Statistically significant | Practically significant |
+|---|---|---|
+| `both` | yes | yes |
+| `statistical_only` | yes | no |
+| `practical_only` | no | yes |
+| `neither` | no | no |
+
+**Direction and harm**
+
+`effect_direction` says whether the change helped, using the metric's direction setting: `improved`, `worsened` or `none`. For a higher-is-better metric an increase is an improvement; for a lower-is-better metric such as latency a decrease is. A metric is flagged `harmed` only when the effect `worsened` it and the category is `both`. A worsening that is only statistical or only practical is reported through its category and direction but not flagged as harm, so later steps can weigh it.
+
+**Result on the simulated data**
+
+| Metric | Control | Treatment | Abs diff | Rel diff | 95% CI (abs diff) | p-value | Category | Direction |
+|---|---|---|---|---|---|---|---|---|
+| `post_experiment_metric` | 50.15 | 50.59 | +0.43 | +0.86% | [0.10, 0.76] | 0.011 | `both` | improved |
+| `guardrail_metric` | 399.03 | 400.93 | +1.90 | +0.48% | [0.23, 3.57] | 0.025 | `statistical_only` | worsened |
+
+The primary metric improved, and the change is both statistically and practically significant. The guardrail got slightly worse by a statistically detectable but small amount (below its 1% threshold), so it is not flagged as harm.
+
+**Point estimate versus confidence interval**
+
+The point estimate is the single observed difference (for example +0.43 on the primary metric). It is the best single guess, but a different sample would give a different number. The confidence interval gives a range of plausible values for the true difference. Here the primary metric's interval is [0.10, 0.76]: the true effect is probably positive, but could be as small as 0.10 or as large as 0.76. The interval is wide relative to the estimate because the sample is smaller than the power analysis recommends (see Power Analysis). Practical significance in this module is judged on the point estimate, so a noisy small sample can look practically significant by chance; read it together with the interval.
+
+**Limitation**
+
+This module only reports results. It does **not** make a launch recommendation. Weighing the primary result against the guardrails, and deciding whether to ship, is left to a later step.
+
 ## Status
 
 The reproducible experiment dataset generator is complete. The analysis steps are next.
