@@ -37,7 +37,7 @@ python -c "import pandas, numpy, scipy, statsmodels, matplotlib, seaborn, pytest
 pytest
 ```
 
-The dataset generator has eight passing tests.
+The test suite has 82 passing tests covering the data generator, power analysis, randomization checks, experiment analysis and CUPED.
 
 ## Data Generation
 
@@ -208,6 +208,63 @@ The point estimate is the single observed difference (for example +0.43 on the p
 
 This module only reports results. It does **not** make a launch recommendation. Weighing the primary result against the guardrails, and deciding whether to ship, is left to a later step.
 
+## CUPED
+
+CUPED (Controlled-experiment Using Pre-Experiment Data) reduces the noise in an experiment's outcome by using what each user did *before* the experiment. Users who were already high on the metric tend to stay high, and CUPED removes that predictable part of the variation. The result is a more precise estimate of the treatment effect from the same users.
+
+The module is `src/cuped.py`:
+
+```python
+from src.cuped import analyze_with_cuped
+
+results = analyze_with_cuped(df)   # uses pre_experiment_metric as the covariate
+results["table"]                   # unadjusted and CUPED results side by side
+```
+
+You can also run `python -m src.cuped` to print the comparison for the simulated experiment.
+
+**Covariate requirement**
+
+The covariate (here `pre_experiment_metric`) must be measured **before treatment**, so that treatment cannot have affected it. If it were influenced by treatment, the adjustment would remove part of the real effect. The module checks that the covariate is present, numeric, finite, non-missing and not constant, and records a balance check (a Welch t-test of the covariate between groups) so you can confirm it looks the same in both groups.
+
+**Adjustment formula**
+
+```
+theta = cov(X, Y) / var(X)
+Y_adj = Y - theta * (X - mean(X))
+```
+
+`Y` is the post-experiment outcome and `X` is the pre-experiment covariate. `theta` is the adjustment coefficient, estimated on both groups pooled. `mean(X)` is the **pooled covariate mean** across control and treatment together. Centering on the pooled mean keeps the overall mean of the outcome unchanged and means the adjustment does not bias the treatment effect. The adjusted outcome is then compared between groups with the same Welch t-test, metric definitions and thresholds as the basic analysis. The original outcome column is never modified.
+
+Variance falls by roughly the squared correlation between `X` and `Y`, so the stronger the link between pre and post, the bigger the gain.
+
+**Result on the simulated data**
+
+| Metric | Method | Abs diff | Rel diff | 95% CI | CI width | p-value |
+|---|---|---|---|---|---|---|
+| `post_experiment_metric` | unadjusted | +0.433 | +0.86% | [0.101, 0.764] | 0.663 | 0.0106 |
+| `post_experiment_metric` | **CUPED** | **+0.528** | **+1.05%** | [0.261, 0.796] | **0.535** | **0.0001** |
+| `guardrail_metric` | unadjusted | +1.902 | +0.48% | [0.235, 3.570] | 3.336 | 0.0254 |
+| `guardrail_metric` | CUPED | +1.900 | +0.48% | [0.232, 3.568] | 3.336 | 0.0256 |
+
+- **Variance reduction:** for the primary metric, `theta` is 0.586 and the variance falls by about **34.9%**, close to the 36% expected from a correlation of 0.6.
+- **Narrower interval, better p-value:** the confidence interval is about 19% narrower (width 0.535 against 0.663) and the p-value improves from 0.011 to 0.0001. This helps close the gap noted in Power Analysis, where 10,000 users per group is fewer than the raw test needs.
+- **Latency guardrail:** CUPED does not help here. The pre-experiment metric is a measure of the primary metric, not of latency, so it is almost uncorrelated with the guardrail. `theta` is about 0 and the variance reduction is 0.001%, so the adjusted and unadjusted results are essentially identical.
+
+**Why the adjusted effect can be larger than the raw effect**
+
+The adjusted primary effect (+0.53) is larger than the raw one (+0.43). CUPED did not find extra effect. By chance, the treatment group started slightly lower on the pre-experiment metric (50.01 against 50.17 for control), which made the raw difference look smaller. CUPED corrects for that head start:
+
+```
+adjusted effect = raw effect - theta * (treatment covariate mean - control covariate mean)
+```
+
+Here that is 0.433 - 0.586 x (-0.163) = 0.528. Because randomization is sound, this correction is expected to be small on average, but in any single experiment the adjusted estimate is the more reliable one.
+
+**Limitation**
+
+CUPED is only valid when the covariate is a meaningful pre-period measure of the outcome: measured before treatment, unaffected by it, and correlated with the outcome. A covariate that is unrelated to the metric gives no benefit (as with the latency guardrail), and one measured after treatment can bias the result. Apply it only to metrics the covariate genuinely predicts. As in the basic analysis, this module reports results and does not make a launch recommendation.
+
 ## Status
 
-The reproducible experiment dataset generator is complete. The analysis steps are next.
+The data generator, power analysis, randomization checks, basic experiment analysis and CUPED variance reduction are complete. The final launch recommendation and report are next.
