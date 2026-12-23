@@ -39,6 +39,28 @@ pytest
 
 `pytest` reports "no tests ran" until tests are added.
 
+## Data Generation
+
+Generate the synthetic experiment dataset (run from the project root):
+
+```bash
+python -m src.generate_data
+```
+
+- **Output:** `data/experiment_data.csv`, 20,000 users (one row per user), split evenly between control and treatment.
+- **Fixed random seed:** `SEED = 42` in `src/generate_data.py`, so every run produces the same data.
+- **Columns:**
+  - `user_id`: unique user identifier
+  - `experiment_group`: `control` or `treatment`
+  - `pre_experiment_metric`: measured before treatment; used only as the CUPED covariate
+  - `post_experiment_metric`: the experiment outcome
+  - `guardrail_metric`: a metric that should not degrade (latency in ms)
+  - `assignment_time`: when the user was assigned to a group
+- **Experiment window:** 14 days. Users are assigned from 2024-01-15 onward.
+- **Pre-experiment window:** 28 days before the experiment starts, so the pre-experiment metric is measured before any treatment.
+- **Git:** `experiment_data.csv` is generated locally and excluded from Git via `.gitignore`.
+- **Tests:** the tests generate data in memory, so they do not need the CSV to exist.
+
 ## Status
 
 Initial structure only. Analysis has not been written yet.
