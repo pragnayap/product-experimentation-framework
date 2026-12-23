@@ -37,7 +37,7 @@ python -c "import pandas, numpy, scipy, statsmodels, matplotlib, seaborn, pytest
 pytest
 ```
 
-`pytest` reports "no tests ran" until tests are added.
+The dataset generator has eight passing tests.
 
 ## Data Generation
 
@@ -63,4 +63,4 @@ python -m src.generate_data
 
 ## Status
 
-Initial structure only. Analysis has not been written yet.
+The reproducible experiment dataset generator is complete. The analysis steps are next.
