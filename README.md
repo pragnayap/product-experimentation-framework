@@ -265,6 +265,87 @@ Here that is 0.433 - 0.586 x (-0.163) = 0.528. Because randomization is sound, t
 
 CUPED is only valid when the covariate is a meaningful pre-period measure of the outcome: measured before treatment, unaffected by it, and correlated with the outcome. A covariate that is unrelated to the metric gives no benefit (as with the latency guardrail), and one measured after treatment can bias the result. Apply it only to metrics the covariate genuinely predicts. As in the basic analysis, this module reports results and does not make a launch recommendation.
 
+## Decision Logic
+
+The module is `src/decision.py`. It combines the randomization checks, the unadjusted and CUPED-adjusted results, the guardrails and the power-analysis sample size into **exactly one** recommendation.
+
+```python
+from src.decision import evaluate_experiment
+
+decision = evaluate_experiment(df, mde=0.4)   # mde: the effect the experiment was planned to detect
+decision["recommendation"]                    # "launch", "hold" or "run longer"
+```
+
+You can also run `python -m src.decision`. If you already have the results from the earlier modules, call `make_decision(randomization, cuped_results, required_sample_size_per_group)` directly.
+
+**Recommendations**
+
+- **Launch:** the evidence is strong, the experiment is valid and nothing is harmed.
+- **Hold:** do not launch. The experiment is invalid, something is harmed, or a meaningful benefit has been ruled out.
+- **Run longer:** a meaningful benefit is still plausible, but the sample size or evidence is not yet enough.
+
+**Rule order**
+
+The first rule that matches wins.
+
+1. **Hold:** a randomization check warns, or the CUPED covariate differs between groups. The experiment may be invalid.
+2. **Hold:** a guardrail is harmed (it got worse by a statistically *and* practically significant amount, in either the unadjusted or the CUPED-adjusted result).
+3. **Hold:** the primary metric got significantly worse.
+4. **Launch:** the CUPED-adjusted primary effect is statistically *and* practically significant and improved, the unadjusted result also shows an improvement, and the sample size is sufficient.
+5. **Hold:** the whole confidence interval of the adjusted relative effect lies below the practical threshold, so a meaningful benefit is ruled out.
+6. **Run longer:** anything else.
+
+The CUPED-adjusted result drives the decision because it is the more precise estimate. The unadjusted result is a cross-check: if it does not also show an improvement, the module will not launch.
+
+**Why a p-value alone cannot cause a launch**
+
+A small p-value only says an effect is unlikely to be zero. It says nothing about whether the effect is big enough to matter, whether the guardrails are safe, whether the groups were comparable, or whether the experiment had enough users. With enough users even a trivial change becomes statistically significant. Launch therefore requires practical significance, safe guardrails, passing randomization checks and a sufficient sample size as well.
+
+**How CUPED affects the sample-size requirement**
+
+The power analysis gives the required users per group for the raw metric. The required sample size scales with the variance of the outcome, and CUPED reduces that variance. The module therefore lowers the requirement by the variance reduction CUPED achieved:
+
+```
+required with CUPED = required (raw) x (1 - variance reduction)
+```
+
+Both numbers are reported in `sample_size`. The variance reduction is estimated from the same data being analyzed, as is usual with CUPED.
+
+**Confidence intervals and practically small effects**
+
+An effect can be statistically significant but smaller than the practical threshold. The module then checks the confidence interval of the adjusted relative effect:
+
+- If the *upper end* of the interval is still below the practical threshold, a meaningful benefit is ruled out. More data would only shrink the interval around a small effect, so the recommendation is **hold**.
+- If the interval still reaches the practical threshold, a meaningful benefit remains plausible, so the recommendation is **run longer**.
+
+**Result on the simulated data: launch (with `mde=0.4`)**
+
+| Item | Value |
+|---|---|
+| Recommendation | **launch** |
+| Randomization checks | pass; covariate balanced |
+| Primary metric (unadjusted and CUPED) | statistically and practically significant, improved |
+| Guardrails harmed | none |
+| Required users per group, raw | 14,050 |
+| Required users per group, with CUPED (34.9% variance reduction) | 9,154 |
+| Actual users per group | 10,000 |
+
+The sample is sufficient only because of CUPED: it is smaller than the raw requirement but larger than the CUPED requirement. The raw figure is 14,050 here rather than the 14,129 in the Power Analysis example because this module estimates the standard deviation from the data instead of assuming 12.
+
+**Latency caution**
+
+The decision carries a note that the latency guardrail moved in the wrong direction: it rose by about 1.9 ms (+0.48%), which is statistically significant (p = 0.025) but below the 1% practical threshold. It does not block the launch because the harm rule requires a worsening that is both statistically and practically significant, and this one is not. It is still reported in `notes` so that a person reviews it before shipping, since a small statistically detectable slowdown may matter to the product even if it is under the threshold.
+
+**This is simulated data**
+
+Every result in this README comes from a synthetic dataset generated for this project. The "launch" recommendation is a demonstration of the decision logic, **not a real production launch decision**. A real launch would also need domain judgment, a planned analysis, and review of costs, risks and other metrics that this module does not see.
+
 ## Status
 
-The data generator, power analysis, randomization checks, basic experiment analysis and CUPED variance reduction are complete. The final launch recommendation and report are next.
+The data generator, power analysis, randomization checks, basic experiment analysis, CUPED variance reduction and decision logic are complete.
+
+The simulated experiment currently returns **launch** with `mde=0.4`.
+
+Still remaining: the decision memo and the final end-to-end workflow.
+
+This result is based on simulated data and is not a real production decision.
