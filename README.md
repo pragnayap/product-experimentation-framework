@@ -106,6 +106,45 @@ For the simulated experiment (baseline mean 50, standard deviation 12, MDE 0.4, 
 
 The current dataset has 10,000 users per group (20,000 in total), so it is **underpowered for the raw 0.4 effect**. A plain comparison of the post-experiment metric may miss an effect of this size or give a borderline result. CUPED will be evaluated later as a variance-reduction method that can help close this gap.
 
+## Randomization Checks
+
+Before analyzing outcomes, check that randomization worked. If control and treatment differ before the experiment starts (in size, in who they are, or in when they were assigned), a difference in the outcome may come from that imbalance rather than from the treatment.
+
+The module is `src/randomization_checks.py`. It uses **only pre-experiment information**: the group labels, `pre_experiment_metric` and `assignment_time`. Post-experiment metrics are never read.
+
+**The three checks**
+
+| Check | Test | Warns when |
+|---|---|---|
+| Group sizes | Chi-square against an even 50/50 split (sample ratio mismatch) | p < 0.001 |
+| `pre_experiment_metric` mean | Welch t-test | p < 0.05 |
+| Assignment timing (hours since first assignment) | Welch t-test | p < 0.05 |
+
+The group size threshold is much stricter because a real size mismatch usually points to a bug in assignment or logging, and small p-values in large samples are rarely noise. Both thresholds can be changed with the `alpha` and `srm_alpha` arguments.
+
+**Result**
+
+`check_randomization(df)` returns the overall `status`, the `group_sizes`, and a table with one row per check: control and treatment values, absolute difference, relative difference (%), the test used, the p-value and a pass or warning status.
+
+- **Pass:** no check found evidence of imbalance. Randomization looks reasonable and the outcome analysis can go ahead.
+- **Warning:** at least one check found a difference larger than chance would usually explain. Investigate the assignment process and data pipeline before trusting the outcome analysis. Even with correct randomization, a check gives a false warning about 5% of the time (0.1% for group sizes), so a warning is a prompt to investigate, not proof of a problem.
+
+**Result on the simulated data: pass**
+
+| Check | Control | Treatment | Abs diff | Rel diff | p-value |
+|---|---|---|---|---|---|
+| Users | 10,000 | 10,000 | 0 | 0.00% | 1.00 |
+| Pre-experiment metric (mean) | 50.17 | 50.01 | -0.16 | -0.33% | 0.34 |
+| Assignment time (mean hours) | 168.53 | 168.43 | -0.10 | -0.06% | 0.94 |
+
+**Run it**
+
+```bash
+python -m src.randomization_checks
+```
+
+This prints the table and overall status, and saves a plot of group sizes, the pre-experiment metric distribution and assignment timing by group to `reports/randomization_check.png`. The plot is generated locally and excluded from Git.
+
 ## Status
 
 The reproducible experiment dataset generator is complete. The analysis steps are next.
