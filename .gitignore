@@ -18,6 +18,7 @@ __pycache__/
 
 # Generated data and reports (keep folders via .gitkeep)
 data/*.csv
+reports/*.pdf
 reports/*.png
 
 # ...except the four final experiment figures
@@ -25,4 +26,3 @@ reports/*.png
 !reports/experiment_confidence_intervals.png
 !reports/experiment_pre_experiment_comparison.png
 !reports/experiment_guardrail_comparison.png
-reports/*.pdf

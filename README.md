@@ -4,14 +4,52 @@ A focused analysis of **one simulated product experiment** (A/B test): simulate 
 
 **Stack:** Python 3.9+, pandas, NumPy, SciPy, statsmodels, matplotlib, seaborn, Pytest.
 
+> **Everything here uses simulated data.** The experiment is synthetic, so no result or recommendation in this project is a real production decision.
+
+## Quick start
+
+```bash
+git clone <repository-url>
+cd product-experimentation-framework
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python -m src.workflow             # run the whole project (data -> analysis -> decision -> memo -> figures)
+pytest                             # run the 172 tests
+```
+
+Run every command from the project root. The workflow prints a summary with the final recommendation and writes the memo and figures to `reports/`.
+
+## Results at a glance (simulated data)
+
+The simulated experiment returns **launch**:
+
+- The primary metric rose by +0.43 (+0.86%) in the plain comparison and +0.53 (+1.05%) after CUPED, with the p-value improving from 0.011 to 0.0001. CUPED removed 34.9% of the outcome variance.
+- Randomization checks passed, and no guardrail was harmed. The latency guardrail drifted up by 0.48%, which is below its 1% harm threshold and is flagged for review.
+- 10,000 users per group is below the raw requirement (14,050) but above the CUPED requirement (9,154).
+
+Read the full one-page memo: [reports/experiment_decision_memo.md](reports/experiment_decision_memo.md). The figures are linked in [Visualizations](#visualizations).
+
+**This is a demonstration of the decision process on synthetic data, not a real production launch decision.**
+
 ## Project structure
 
 ```
-src/         Reusable Python modules (simulation, analysis, plots)
-data/        Simulated experiment data (generated, not committed)
-notebooks/   Exploratory analysis notebooks
-reports/     Final figures and written results
-tests/       Pytest tests
+src/
+  generate_data.py          Simulated experiment data (fixed seed)
+  power_analysis.py         Required sample size
+  randomization_checks.py   Pre-experiment balance checks
+  analysis.py               Basic two-group analysis, primary and guardrail metrics
+  cuped.py                  CUPED variance reduction
+  decision.py               Launch / hold / run longer
+  memo.py                   One-page decision memo
+  visualizations.py         The four figures
+  workflow.py               End-to-end entry point
+data/        Generated experiment data (generated locally, not committed)
+notebooks/   Placeholder, currently empty
+reports/     Decision memo and final figures
+tests/       Pytest tests (one file per module)
+conftest.py  Lets tests import from src/
 requirements.txt
 ```
 
@@ -29,6 +67,8 @@ source .venv/bin/activate        # macOS / Linux
 pip install --upgrade pip
 pip install -r requirements.txt
 ```
+
+`requirements.txt` is not pinned, so pip installs the newest compatible releases. The project was last tested on **Python 3.13.5** with pandas 3.1.2, NumPy 2.5.5, SciPy 1.18.1, statsmodels 0.15.0, matplotlib 3.11.2, seaborn 0.13.2 and pytest 9.2.0. The code avoids syntax newer than Python 3.9, but it has not been run on Python 3.9 itself.
 
 ## Basic project check
 
@@ -104,7 +144,7 @@ A dictionary with:
 
 For the simulated experiment (baseline mean 50, standard deviation 12, MDE 0.4, alpha 0.05, power 0.8), the required sample size is **14,129 users per group**, or **28,258 in total**.
 
-The current dataset has 10,000 users per group (20,000 in total), so it is **underpowered for the raw 0.4 effect**. A plain comparison of the post-experiment metric may miss an effect of this size or give a borderline result. CUPED will be evaluated later as a variance-reduction method that can help close this gap.
+The current dataset has 10,000 users per group (20,000 in total), so it is **underpowered for the raw 0.4 effect**. A plain comparison of the post-experiment metric may miss an effect of this size or give a borderline result. The CUPED section below shows how variance reduction helps close this gap, and the decision logic accounts for it.
 
 ## Randomization Checks
 
@@ -206,7 +246,7 @@ The point estimate is the single observed difference (for example +0.43 on the p
 
 **Limitation**
 
-This module only reports results. It does **not** make a launch recommendation. Weighing the primary result against the guardrails, and deciding whether to ship, is left to a later step.
+This module only reports results. It does **not** make a launch recommendation. Weighing the primary result against the guardrails, and deciding whether to ship, is handled by the Decision Logic module.
 
 ## CUPED
 
@@ -350,7 +390,7 @@ The module is `src/memo.py`. It turns the results of the whole workflow into a o
 python -m src.memo
 ```
 
-This runs the workflow on the simulated experiment (with `mde=0.4`) and writes the memo to `reports/experiment_decision_memo.md`. To use your own data, call `generate_memo(df, mde=..., objective=..., data_note=...)` from `src.memo`. If you already have the earlier results, `build_memo(randomization, cuped_results, decision)` formats them directly.
+This runs the workflow on the simulated experiment (with `mde=0.4`) and writes the memo to [`reports/experiment_decision_memo.md`](reports/experiment_decision_memo.md). The end-to-end workflow (`python -m src.workflow`) writes the same memo. To use your own data, call `generate_memo(df, mde=..., objective=..., data_note=...)` from `src.memo`. If you already have the earlier results, `build_memo(randomization, cuped_results, decision)` formats them directly.
 
 **What the memo contains**
 
@@ -384,10 +424,10 @@ The figures are saved under `reports/`:
 
 | File | What it shows |
 |---|---|
-| `reports/experiment_outcome_distributions.png` | The primary outcome for control and treatment, raw (left) and CUPED-adjusted (right), with group means and the spread before and after adjustment. |
-| `reports/experiment_confidence_intervals.png` | The estimated relative effect with its confidence interval for the primary metric and each guardrail, unadjusted against CUPED-adjusted, over a band marking the practical threshold. |
-| `reports/experiment_pre_experiment_comparison.png` | The pre-experiment metric (the CUPED covariate) by group: its distribution, the group means with intervals, and the balance check result. |
-| `reports/experiment_guardrail_comparison.png` | Control and treatment means with confidence intervals for each guardrail metric, with the change, p-value and status. |
+| [`reports/experiment_outcome_distributions.png`](reports/experiment_outcome_distributions.png) | The primary outcome for control and treatment, raw (left) and CUPED-adjusted (right), with group means and the spread before and after adjustment. |
+| [`reports/experiment_confidence_intervals.png`](reports/experiment_confidence_intervals.png) | The estimated relative effect with its confidence interval for the primary metric and each guardrail, unadjusted against CUPED-adjusted, over a band marking the practical threshold. |
+| [`reports/experiment_pre_experiment_comparison.png`](reports/experiment_pre_experiment_comparison.png) | The pre-experiment metric (the CUPED covariate) by group: its distribution, the group means with intervals, and the balance check result. |
+| [`reports/experiment_guardrail_comparison.png`](reports/experiment_guardrail_comparison.png) | Control and treatment means with confidence intervals for each guardrail metric, with the change, p-value and status. |
 
 Control is blue and treatment is orange in every figure. To plot one figure, or to save it elsewhere, call `plot_outcome_distributions`, `plot_confidence_intervals`, `plot_pre_experiment_comparison` or `plot_guardrail_comparison` with `path=...`.
 
@@ -434,7 +474,7 @@ For example: `python -m src.workflow --seed 7 --n-users 5000`.
 
 **Terminal summary**
 
-The workflow prints a short summary: one line per step with the values it produced, then the final recommendation and the reasons behind it. For the simulated experiment it ends with:
+The workflow prints a short summary: one line per step with the values it produced, then the final recommendation and the reasons behind it. For the simulated experiment (synthetic data, not a real decision) it ends with:
 
 ```
 RECOMMENDATION: LAUNCH
@@ -459,12 +499,45 @@ A randomization warning is a result, not an error. The workflow continues throug
 
 The full suite has 172 passing tests (`pytest`). The workflow tests cover a complete run, the expected launch result on the simulated data, the output files, reproducibility, and failures from invalid input or configuration.
 
+## Generated Files and Git
+
+| File | In Git? | Notes |
+|---|---|---|
+| `data/experiment_data.csv` | No (ignored) | Generated locally by the workflow or `python -m src.generate_data`. |
+| `reports/randomization_check.png` | No (ignored) | Generated by `python -m src.randomization_checks`. |
+| `reports/experiment_decision_memo.md` | Yes | Final memo, regenerated by the workflow. |
+| The four `reports/experiment_*.png` figures | Yes | Final figures, regenerated by the workflow. |
+
+`.gitignore` ignores `.venv/`, caches, `data/*.csv`, and every `reports/*.png` except the four final figures. In a fresh clone, running the workflow reproduced the committed memo and figures exactly. With different library versions the image bytes can differ slightly, so `git status` may then show them as modified.
+
+## Limitations and Future Improvements
+
+**Limitations**
+
+- **Simulated data only.** One synthetic experiment. The command-line workflow always simulates data; analyzing real data means calling `run_workflow(df=...)` from Python.
+- **Narrow scope.** One primary metric and one guardrail, both treated as continuous in the workflow and decision logic. The power analysis module also supports proportions, but the other modules were exercised only on continuous metrics.
+- **Fixed-horizon test.** There is one planned look at the data. There is no sequential testing or correction for peeking, and no correction for testing several metrics.
+- **CUPED assumptions.** It uses a single covariate and one pooled coefficient. Its interval and p-value treat that coefficient as known, and the variance reduction used for the sample-size requirement is estimated from the same data.
+- **Practical significance** is judged on the point estimate against hand-set thresholds (0.5% primary, 1% guardrail). The thresholds are judgment calls.
+- **Narrow validity checks.** The randomization checks cover group sizes, one pre-experiment metric and assignment timing. Segments, novelty effects and long-term effects are not examined.
+- **Decision rules** are a documented aid, not a substitute for human review and domain judgment.
+- **Environment.** Dependencies are unpinned, and testing was done on Python 3.13.5 only. `notebooks/` is empty.
+
+**Possible future improvements**
+
+- Pin dependencies (or add a lock file) and run the tests on several Python versions in CI.
+- Add a command-line option to load a real experiment CSV.
+- Support proportion (conversion) metrics and ratio metrics end to end.
+- Add sequential testing, multiple-metric corrections, and bootstrap intervals.
+- Use several covariates for variance reduction, and look at effects by user segment.
+- Add exploratory notebooks.
+
 ## Status
 
 The data generator, power analysis, randomization checks, basic experiment analysis, CUPED variance reduction, decision logic, decision memo, visualizations and the end-to-end workflow are complete.
 
 The simulated experiment currently returns **launch** with `mde=0.4`.
 
-Still remaining: the final GitHub and portfolio review.
+The final portfolio review is also complete. No further steps remain.
 
 This result is based on simulated data and is not a real production decision.
