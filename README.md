@@ -37,7 +37,7 @@ python -c "import pandas, numpy, scipy, statsmodels, matplotlib, seaborn, pytest
 pytest
 ```
 
-The test suite has 146 passing tests covering the data generator, power analysis, randomization checks, experiment analysis, CUPED, decision logic, decision memo and visualizations.
+The test suite has 172 passing tests covering the data generator, power analysis, randomization checks, experiment analysis, CUPED, decision logic, decision memo, visualizations and the end-to-end workflow.
 
 ## Data Generation
 
@@ -393,12 +393,78 @@ Control is blue and treatment is orange in every figure. To plot one figure, or 
 
 These four figures are the only report images tracked by Git. Any other image in `reports/` (for example the randomization check plot) is generated locally and stays ignored.
 
+## End-to-End Workflow
+
+One command runs the whole project, in order:
+
+```bash
+python -m src.workflow
+```
+
+After `pip install -r requirements.txt`, this works from a clean checkout. The entry point is `src/workflow.py`, which calls the existing modules rather than repeating their logic.
+
+**Optional flags**
+
+| Flag | Meaning | Default |
+|---|---|---|
+| `--seed` | Random seed for the simulated data | `42` |
+| `--n-users` | Number of users to simulate | `20000` |
+| `--mde` | Planned minimum detectable effect, in primary metric units | `0.4` |
+| `--output-dir` | Where the memo and figures are saved | `reports/` |
+| `--data-path` | Where the generated CSV is saved | `data/experiment_data.csv` |
+
+For example: `python -m src.workflow --seed 7 --n-users 5000`.
+
+**The eight steps**
+
+1. Generate the experiment data (fixed random seed)
+2. Run power analysis
+3. Run randomization checks
+4. Run the basic experiment analysis
+5. Run CUPED analysis
+6. Make the final decision
+7. Generate the decision memo
+8. Generate all visualizations
+
+**Generated outputs**
+
+- `data/experiment_data.csv`: the simulated dataset (generated locally, excluded from Git)
+- `reports/experiment_decision_memo.md`: the one-page decision memo
+- `reports/experiment_outcome_distributions.png`, `reports/experiment_confidence_intervals.png`, `reports/experiment_pre_experiment_comparison.png` and `reports/experiment_guardrail_comparison.png`: the four figures
+
+**Terminal summary**
+
+The workflow prints a short summary: one line per step with the values it produced, then the final recommendation and the reasons behind it. For the simulated experiment it ends with:
+
+```
+RECOMMENDATION: LAUNCH
+  - The CUPED-adjusted primary effect is statistically and practically significant and improved.
+  - The unadjusted result agrees on direction.
+  - Randomization checks passed and no guardrail was harmed.
+  - Sample size is sufficient.
+```
+
+Because the summary is built from the actual results, it changes if the data or flags change. For example, `--n-users 2000` gives **run longer**, since too few users were simulated for the planned effect.
+
+**Exit behavior**
+
+- **Success:** the summary is printed and the exit code is `0`. This is true for every recommendation (launch, hold or run longer), because all three are valid results.
+- **Failure:** if a step fails (for example invalid configuration or invalid data), the workflow stops, later steps do not run, and it prints an error that names the step to stderr, such as `ERROR: Step 1 (generate data) failed: n_users must be at least 4 (2 users per group)`. The exit code is `1`. In Python, `run_workflow(...)` raises a `WorkflowError` with the same message.
+
+**Randomization warnings**
+
+A randomization warning is a result, not an error. The workflow continues through every step, the decision logic recommends **hold** because the experiment may be invalid, and the memo explains why. Nothing is skipped.
+
+**Tests**
+
+The full suite has 172 passing tests (`pytest`). The workflow tests cover a complete run, the expected launch result on the simulated data, the output files, reproducibility, and failures from invalid input or configuration.
+
 ## Status
 
-The data generator, power analysis, randomization checks, basic experiment analysis, CUPED variance reduction, decision logic, decision memo and visualizations are complete.
+The data generator, power analysis, randomization checks, basic experiment analysis, CUPED variance reduction, decision logic, decision memo, visualizations and the end-to-end workflow are complete.
 
 The simulated experiment currently returns **launch** with `mde=0.4`.
 
-Still remaining: the final end-to-end workflow.
+Still remaining: the final GitHub and portfolio review.
 
 This result is based on simulated data and is not a real production decision.
